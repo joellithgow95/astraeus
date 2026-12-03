@@ -1,9 +1,9 @@
 # starlette-cms-gateways
 
-Gateway framework for [starlette-cms](https://github.com/ASneakyToast/astraeus) — pull data from external
+Gateway framework for [starlette-cms](https://github.com/joellithgow95/astraeus) — pull data from external
 services into your CMS as documents, with deduplication, incremental sync, and CLI tooling built in.
 
-Part of the [Astraeus](https://github.com/ASneakyToast/astraeus) data platform for Python/Starlette developers.
+Part of the [Astraeus](https://github.com/joellithgow95/astraeus) data platform for Python/Starlette developers.
 
 ## Install
 

@@ -1,9 +1,9 @@
 # starlette-cms-feedback
 
-Feedback and bug reports for a [starlette-cms](https://github.com/ASneakyToast/astraeus) instance — file,
+Feedback and bug reports for a [starlette-cms](https://github.com/joellithgow95/astraeus) instance — file,
 list and triage reports from an admin page, an HTTP API, or MCP tools.
 
-Part of the [Astraeus](https://github.com/ASneakyToast/astraeus) data platform for Python/Starlette developers.
+Part of the [Astraeus](https://github.com/joellithgow95/astraeus) data platform for Python/Starlette developers.
 
 ## Install
 

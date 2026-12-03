@@ -44,7 +44,7 @@ starlette-cms mcp serve --url https://mysite.com/cms --api-key secret
 This is a UV workspace monorepo. All packages share a single lockfile.
 
 ```bash
-git clone git@github.com:ASneakyToast/astraeus
+git clone git@github.com:joellithgow95/astraeus
 cd astraeus
 uv sync
 

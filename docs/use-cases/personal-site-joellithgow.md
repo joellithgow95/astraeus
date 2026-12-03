@@ -2,7 +2,7 @@
 
 **Status:** Active — primary motivation for Astraeus  
 **Explored:** 2026-06-13  
-**Repo:** `github.com/ASneakyToast/joellithgow` (separate from this monorepo)  
+**Repo:** `github.com/joellithgow95/joellithgow` (separate from this monorepo)  
 **Packages:** `starlette-cms`, `starlette-editor`, `astraeus-media` (full stack)  
 **Roadmap impact:** This is the original design driver — headless-first architecture, MCP as first-class goal, Netlify webhook, agent-driven publishing, ProseMirror editor
 
@@ -30,7 +30,7 @@ a governed content layer.
 ## The target stack
 
 ```
-joellithgow (Astro.js, github.com/ASneakyToast/joellithgow)
+joellithgow (Astro.js, github.com/joellithgow95/joellithgow)
         │
         │  fetch content at build time
         ▼

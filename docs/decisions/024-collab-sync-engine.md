@@ -587,7 +587,7 @@ weights, so this records a leaning only; the spike and the deciding ADR still st
 ## Spike results: Path A1 (server-side step application on `prosemirror-py`)
 
 Run 2026-10-03 at Joel's request, as the time-boxed spike this ADR proposed, on the branch
-`claude/adr-024-evidence-verify-tae1du` of `asneakytoast/astraeus` (not merged; four commits on top of
+`claude/adr-024-evidence-verify-tae1du` of `joellithgow95/astraeus` (not merged; four commits on top of
 `a4ba3d2`: `0379739` chat fixes, `69a090c` server verification, `e89555c` editor client, `b4b8c2a` harness). It tests **only Path A1**. B and C were not built, so nothing below compares A to the Yjs
 options; it says how far A1 gets and what it cost to get there. Status of this ADR is unchanged: Proposed.
 

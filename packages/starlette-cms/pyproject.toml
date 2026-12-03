@@ -41,9 +41,9 @@ dev = ["starlette-cms[mcp,postgres,collab-verify]", "uvicorn>=0.30"]
 cms = "starlette_cms.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/ASneakyToast/astraeus"
-Repository = "https://github.com/ASneakyToast/astraeus"
-Issues = "https://github.com/ASneakyToast/astraeus/issues"
+Homepage = "https://github.com/joellithgow95/astraeus"
+Repository = "https://github.com/joellithgow95/astraeus"
+Issues = "https://github.com/joellithgow95/astraeus/issues"
 
 [build-system]
 requires = ["hatchling"]

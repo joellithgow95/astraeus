@@ -22,8 +22,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/ASneakyToast/astraeus"
-Repository = "https://github.com/ASneakyToast/astraeus"
+Homepage = "https://github.com/joellithgow95/astraeus"
+Repository = "https://github.com/joellithgow95/astraeus"
 
 [tool.uv.sources]
 starlette-cms = { workspace = true }

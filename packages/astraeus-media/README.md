@@ -2,7 +2,7 @@
 
 Media management for Starlette — S3-compatible storage, IIIF Image API 3.0, presigned upload flow, and an admin UI.
 
-Part of the [Astraeus](https://github.com/ASneakyToast/astraeus) content stack. Called `mediakit` until November 2026: the import is now `astraeus_media`, the CLI `astraeus-media`, and the classes (`MediaKit`, `MediakitConfig`) and URLs are unchanged.
+Part of the [Astraeus](https://github.com/joellithgow95/astraeus) content stack. Called `mediakit` until November 2026: the import is now `astraeus_media`, the CLI `astraeus-media`, and the classes (`MediaKit`, `MediakitConfig`) and URLs are unchanged.
 
 ## Install
 

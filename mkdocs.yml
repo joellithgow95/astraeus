@@ -1,8 +1,8 @@
 site_name: Astraeus
 site_description: Governed data platform for Python/Starlette developers
-site_url: https://asneakytoast.github.io/astraeus/
-repo_url: https://github.com/ASneakyToast/astraeus
-repo_name: ASneakyToast/astraeus
+site_url: https://joellithgow95.github.io/astraeus/
+repo_url: https://github.com/joellithgow95/astraeus
+repo_name: joellithgow95/astraeus
 
 theme:
   name: material
