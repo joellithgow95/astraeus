@@ -28,7 +28,7 @@ MAX_BYTES = 25 * 1024 * 1024
 MAX_REDIRECTS = 3
 TIMEOUT_SECONDS = 20.0
 # Many image hosts refuse the default httpx agent outright.
-USER_AGENT = "astraeus-media-mcp (+https://github.com/ASneakyToast/astraeus)"
+USER_AGENT = "astraeus-media-mcp (+https://github.com/joellithgow95/astraeus)"
 
 
 class FetchError(Exception):

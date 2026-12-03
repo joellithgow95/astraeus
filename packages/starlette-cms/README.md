@@ -2,7 +2,7 @@
 
 Headless CMS for Starlette — block registry, document API, webhooks, and schema versioning.
 
-Part of the [Astraeus](https://github.com/ASneakyToast/astraeus) governed data platform.
+Part of the [Astraeus](https://github.com/joellithgow95/astraeus) governed data platform.
 
 ## Install
 
@@ -140,7 +140,7 @@ curl -X POST http://localhost:8000/cms/api/webhooks \
 
 ## Documentation
 
-Full documentation: [asneakytoast.github.io/astraeus](https://asneakytoast.github.io/astraeus/)
+Full documentation: [joellithgow95.github.io/astraeus](https://joellithgow95.github.io/astraeus/)
 
 ## License
 

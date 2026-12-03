@@ -9,7 +9,7 @@
 
 ## Background
 
-[usaa-vpp](https://github.com/ASneakyToast/usaa-vpp) is an AI-powered Valuable Personal Property underwriting demo for USAA. Users submit item intake forms (jewelry, bikes, cameras, etc.) that drive a multi-step AI workflow: document extraction, fraud detection, pricing, consistency audit, and a rules-based final decision.
+[usaa-vpp](https://github.com/joellithgow95/usaa-vpp) is an AI-powered Valuable Personal Property underwriting demo for USAA. Users submit item intake forms (jewelry, bikes, cameras, etc.) that drive a multi-step AI workflow: document extraction, fraud detection, pricing, consistency audit, and a rules-based final decision.
 
 The project currently encodes all SME and business logic in two disconnected places:
 

@@ -17,7 +17,7 @@ into the `usaa-vpp` FastAPI application. All work described here happens in the
 - Testing utilities: `validate_block()`, `BlockTestCase`, `RegistryTestCase`
 - Schema versioning + migration runner
 
-**Astraeus version:** Use the latest from the `main` branch of `github.com/ASneakyToast/astraeus`. Point at it via `[tool.uv.sources]` in `pyproject.toml` during development.
+**Astraeus version:** Use the latest from the `main` branch of `github.com/joellithgow95/astraeus`. Point at it via `[tool.uv.sources]` in `pyproject.toml` during development.
 
 ---
 

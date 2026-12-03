@@ -2,7 +2,7 @@
 
 Visual editing UI for [starlette-cms](../starlette-cms/) — ProseMirror-based rich text, auto-generated form fields, block canvas, and image picker — all driven from your block schema.
 
-Part of the [Astraeus](https://github.com/ASneakyToast/astraeus) content stack.
+Part of the [Astraeus](https://github.com/joellithgow95/astraeus) content stack.
 
 ---
 

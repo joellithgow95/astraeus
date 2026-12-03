@@ -164,4 +164,4 @@ directly inform roadmap priorities and surface new primitives.
 - [`vpp-test-case-library.md`](docs/use-cases/vpp-test-case-library.md) — curated test scenarios as authored fixtures
 - [`vpp-prompt-versioning.md`](docs/use-cases/vpp-prompt-versioning.md) — AI pipeline prompts as versioned governed config
 
-**Joel's personal site** (`github.com/ASneakyToast/joellithgow`) lives in its own repo and is **not** in this monorepo. During development it points at local workspace packages via `[tool.uv.sources]`.
+**Joel's personal site** (`github.com/joellithgow95/joellithgow`) lives in its own repo and is **not** in this monorepo. During development it points at local workspace packages via `[tool.uv.sources]`.

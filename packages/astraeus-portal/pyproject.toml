@@ -27,9 +27,9 @@ full = ["astraeus-portal[compose]"]
 dev = ["pytest>=8.0", "pytest-asyncio>=0.24", "httpx>=0.27"]
 
 [project.urls]
-Homepage = "https://github.com/ASneakyToast/astraeus"
-Repository = "https://github.com/ASneakyToast/astraeus"
-Issues = "https://github.com/ASneakyToast/astraeus/issues"
+Homepage = "https://github.com/joellithgow95/astraeus"
+Repository = "https://github.com/joellithgow95/astraeus"
+Issues = "https://github.com/joellithgow95/astraeus/issues"
 
 [build-system]
 requires = ["hatchling"]

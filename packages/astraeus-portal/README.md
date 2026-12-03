@@ -3,7 +3,7 @@
 Central navigation hub (portal) for Astraeus — discover and navigate all admin
 interfaces from one page.
 
-Part of the [Astraeus](https://github.com/ASneakyToast/astraeus) content stack.
+Part of the [Astraeus](https://github.com/joellithgow95/astraeus) content stack.
 
 ---
 
@@ -74,8 +74,8 @@ app = compose_app(
     media=media,
     gateways=gateway_admin,
     feedback=feedback_admin,
-    docs_url="https://github.com/ASneakyToast/astraeus#readme",
-    github_url="https://github.com/ASneakyToast/astraeus",
+    docs_url="https://github.com/joellithgow95/astraeus#readme",
+    github_url="https://github.com/joellithgow95/astraeus",
 )
 ```
 
