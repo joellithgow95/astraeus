@@ -248,13 +248,13 @@ async def render_iiif(image_bytes: bytes, params: IIIFParams) -> tuple[bytes, st
 # ---------------------------------------------------------------------------
 
 
-# The renditions the admin pages ask for (astraeus_media/admin) and the preview it shows
-# straight after an upload (static/admin.js, 64px). Rendered when an upload is
-# confirmed so the first view is a cache hit instead of a render.
+# Default renditions rendered on upload confirmation: admin views plus the
+# standard 1200px embed width so direct public rendition URLs are warm right away.
 ADMIN_THUMBNAIL = ("square", "256,")
 ADMIN_DETAIL = ("full", "800,")
 UPLOAD_PREVIEW = ("square", "64,")
-PRERENDERED_RENDITIONS = (ADMIN_THUMBNAIL, ADMIN_DETAIL, UPLOAD_PREVIEW)
+SITE_EMBED = ("full", "1200,")
+PRERENDERED_RENDITIONS = (ADMIN_THUMBNAIL, ADMIN_DETAIL, UPLOAD_PREVIEW, SITE_EMBED)
 
 
 async def ensure_derivative(
@@ -324,7 +324,7 @@ async def prerender(mk: MediaKit, key: str) -> None:
         result = await obstore.get_async(store, key)
         original_bytes = bytes(await result.bytes_async())
 
-        for region, size in PRERENDERED_RENDITIONS:
+        for region, size in mk.config.prerender_sizes:
             params = parse_iiif_params(region, size, "0", "default", "webp")
             await ensure_derivative(mk, key, params, original_bytes)
     except Exception:
@@ -336,6 +336,12 @@ def make_iiif_routes(mk: MediaKit) -> list[Route]:
 
     async def info_json(request: Request) -> Response:
         """``GET /iiif/{key:path}/info.json`` — IIIF Image Information."""
+        if mk.config.require_read_auth:
+            from astraeus_media.auth import require_auth
+
+            if (err := await require_auth(request, mk)) is not None:
+                return err
+
         key = request.path_params["key"]
 
         asset = await mk.catalog.get_asset(key)
@@ -391,6 +397,12 @@ def make_iiif_routes(mk: MediaKit) -> list[Route]:
         3. If cached → 302 redirect to stored derivative URL.
         4. If not cached → download original, render, upload, record, then 302.
         """
+        if mk.config.require_read_auth:
+            from astraeus_media.auth import require_auth
+
+            if (err := await require_auth(request, mk)) is not None:
+                return err
+
         key = request.path_params["key"]
         region = request.path_params["region"]
         size = request.path_params["size"]

@@ -147,7 +147,10 @@ def _reject_unknown_arguments(mcp: FastMCP) -> None:
 
 
 def build_mcp_server(
-    base_url: str, api_key: str | None = None, public_url: str | None = None
+    base_url: str,
+    api_key: str | None = None,
+    public_url: str | None = None,
+    derivatives_public_url: str | None = None,
 ) -> FastMCP:
     """
     Build and return a FastMCP server wired to the astraeus-media HTTP API.
@@ -159,6 +162,11 @@ def build_mcp_server(
     :param public_url: Where readers reach the instance, used for the image
         URLs the tools hand back.  Defaults to *base_url*; set it when the
         server calls the API over an internal address (e.g. a cluster service).
+    :param derivatives_public_url: Public CDN/bucket base URL for pre-rendered
+        derivatives, e.g. ``https://media.example.com``.  When set, returned
+        embed URLs point directly at ``{derivatives_public_url}/derivatives/...``
+        so static sites do not depend on hitting the media server's ``/iiif``
+        redirect route.
 
     All tools share one httpx.AsyncClient (connection-pooled).  The client is
     created lazily on the first tool call so the server can be imported without
@@ -166,6 +174,7 @@ def build_mcp_server(
     """
 
     public_base = (public_url or base_url).rstrip("/")
+    derivatives_base = derivatives_public_url.rstrip("/") if derivatives_public_url else None
     _client: httpx.AsyncClient | None = None
 
     def _get_client() -> httpx.AsyncClient:
@@ -181,10 +190,23 @@ def build_mcp_server(
             )
         return _client
 
+    def _rendition_url(
+        key: str,
+        *,
+        region: str = "full",
+        size: str = "1200,",
+        rotation: str = "0",
+        quality: str = "default",
+        fmt: str = "webp",
+    ) -> str:
+        suffix = f"{key}/{region}/{size}/{rotation}/{quality}.{fmt}"
+        if derivatives_base:
+            return f"{derivatives_base}/derivatives/{suffix}"
+        return f"{public_base}/iiif/{suffix}"
+
     def _with_iiif_url(asset: dict[str, Any]) -> dict[str, Any]:
         """Add a ready-to-embed 1200px-wide WebP URL to an asset."""
-        iiif = f"{public_base}/iiif/{asset['key']}/full/1200,/0/default.webp"
-        return {**asset, "iiif_url": iiif}
+        return {**asset, "iiif_url": _rendition_url(asset["key"])}
 
     def _read_headers() -> dict[str, str]:
         if api_key:
@@ -537,7 +559,14 @@ def build_mcp_server(
             get_iiif_url(key="originals/abc/photo.jpg", size="200,")
             # → "https://mysite.com/media/iiif/originals/abc/photo.jpg/full/200,/0/default.webp"
         """
-        return f"{public_base}/iiif/{key}/{region}/{size}/{rotation}/{quality}.{format}"
+        return _rendition_url(
+            key,
+            region=region,
+            size=size,
+            rotation=rotation,
+            quality=quality,
+            fmt=format,
+        )
 
     _reject_unknown_arguments(mcp)
 

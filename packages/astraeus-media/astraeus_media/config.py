@@ -32,6 +32,10 @@ class MediakitConfig(BaseModel):
     # Auth
     api_key: str | None = None
     auth: Any | None = None  # callable (request) -> bool, or None
+    # True: require auth on read routes too (GET /assets, GET /assets/{key}, /iiif/*).
+    # Use when renditions are served directly from derivatives_public_url and the
+    # media service itself sits on a private tailnet.
+    require_read_auth: bool = False
 
     # Admin UI
     # URL of the shared Astraeus design tokens, e.g. "/cms/static/tokens.css".
@@ -58,6 +62,15 @@ class MediakitConfig(BaseModel):
     derivatives_public_url: str | None = None
     # Sent with each stored rendition, so a CDN and browsers know how long to keep it.
     derivatives_cache_control: str = "public, max-age=2592000"
+    # (region, size) pairs rendered in the background after upload confirmation.
+    # Includes the admin views and the 1200px embed width so direct public
+    # rendition URLs are warm immediately after upload.
+    prerender_sizes: tuple[tuple[str, str], ...] = (
+        ("square", "256,"),
+        ("full", "800,"),
+        ("square", "64,"),
+        ("full", "1200,"),
+    )
 
     # Serving
     public_read: bool = False

@@ -202,3 +202,18 @@ async def test_delete_asset_not_found(client: AsyncClient) -> None:
         headers=AUTH,
     )
     assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_require_read_auth_blocks_unauthenticated_reads(
+    client: AsyncClient, mk: MediaKit
+) -> None:
+    await _seed_asset(mk)
+    mk.config.require_read_auth = True
+
+    assert (await client.get("/assets")).status_code == 401
+    assert (await client.get("/assets/originals/abc12345/photo.webp")).status_code == 401
+
+    assert (await client.get("/assets", headers=AUTH)).status_code == 200
+    resp = await client.get("/assets/originals/abc12345/photo.webp", headers=AUTH)
+    assert resp.status_code == 200

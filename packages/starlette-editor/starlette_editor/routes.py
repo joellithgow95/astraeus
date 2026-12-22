@@ -80,6 +80,7 @@ def make_editor_routes(editor: Editor) -> list:
     apiKey: {_js_string(editor.cms.api_key)},
     mountPath: {_js_string(mount)},
     mediaBase: {_js_string(editor.media_base)},
+    mediaPublicUrl: {_js_string(editor.media_public_url)},
     actions: {_js_json(editor.actions)}
   }};
   </script>

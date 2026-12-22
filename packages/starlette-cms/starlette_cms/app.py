@@ -27,6 +27,7 @@ from starlette.staticfiles import StaticFiles
 
 from starlette_cms.media import MediaBackend
 from starlette_cms.model_builder import build_document_model
+from starlette_cms.oidc import OIDCConfig
 from starlette_cms.registry import BlockRegistry
 
 logger = structlog.get_logger(__name__)
@@ -63,6 +64,7 @@ class CMS:
         media_backend: MediaBackend | None = None,
         session_secret: str | None = None,
         admin_users: dict[str, str] | None = None,
+        oidc: OIDCConfig | None = None,
         cors_origins: list[str] | None = None,
         verify_collab: bool = False,
         default_changeset: str | None = None,
@@ -75,6 +77,7 @@ class CMS:
         self.media_backend = media_backend
         self.session_secret = session_secret
         self.admin_users = admin_users
+        self.oidc = oidc
         self.cors_origins = cors_origins or []
         # Title of the changeset new drafts collect in, e.g. "Staging". A draft made
         # by document create, and an edit that names no changeset, join the open

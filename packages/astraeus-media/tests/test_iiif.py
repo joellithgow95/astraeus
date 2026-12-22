@@ -563,3 +563,39 @@ async def test_render_handles_modes_the_web_encoders_cannot_write(mode: str) -> 
 
     assert content_type == "image/webp"
     assert _img_size(out) == (32, 24)
+
+
+@pytest.mark.asyncio
+async def test_prerender_uses_configured_sizes_including_1200w(iiif_client_with_asset) -> None:
+    """Default prerender_sizes includes the 1200px embed width."""
+    _client, mk, key = iiif_client_with_asset
+    import obstore
+    import obstore.store as obs
+    from astraeus_media.routes.iiif import prerender
+
+    mem = obs.MemoryStore()
+    await obstore.put_async(mem, key, _make_rgb_jpeg(1600, 900))
+    mk._storage._get_store = lambda: mem  # type: ignore[attr-defined]
+
+    await prerender(mk, key)
+
+    assert mk.catalog._db is not None
+    cursor = await mk.catalog._db.execute(
+        "SELECT iiif_params, width FROM derivatives WHERE original_key = ?", (key,)
+    )
+    rows = {r[0]: r[1] for r in await cursor.fetchall()}
+    assert "full/1200,/0/default.webp" in rows
+    assert rows["full/1200,/0/default.webp"] == 1200
+
+
+@pytest.mark.asyncio
+async def test_iiif_require_read_auth_blocks_unauthenticated(iiif_client_with_asset) -> None:
+    """With require_read_auth=True, both info.json and image routes require auth."""
+    client, mk, key = iiif_client_with_asset
+    mk.config.api_key = "test-secret"
+    mk.config.auth = "apikey"
+    mk.config.require_read_auth = True
+
+    assert (await client.get(f"/iiif/{key}/info.json")).status_code == 401
+    assert (await client.get(f"/iiif/{key}/full/max/0/default.webp")).status_code == 401
+    assert (await client.get(f"/iiif/{key}/info.json", headers=AUTH)).status_code == 200
