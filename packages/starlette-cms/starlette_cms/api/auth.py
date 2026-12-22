@@ -4,27 +4,83 @@ from __future__ import annotations
 
 from html import escape
 from typing import TYPE_CHECKING
+from urllib.parse import urlencode
 
 import bcrypt
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
+from starlette_cms.oidc import OIDCClient, OIDCError
 from starlette_cms.session import generate_session_token, validate_session_token
 
 if TYPE_CHECKING:
     from starlette_cms.app import CMS
 
 _SESSION_COOKIE = "cms_session"
+_OIDC_TX_COOKIE = "cms_oidc_tx"
 _COOKIE_MAX_AGE = 86400  # 24 hours
 
 
-def _login_html(error: bool = False, next_url: str = "", mount: str = "") -> str:
-    error_block = (
-        '<p class="error">Invalid username or password.</p>' if error else ""
+def _is_https(request: Request) -> bool:
+    return (
+        request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto") == "https"
     )
+
+
+def _safe_next(request: Request, next_url: str) -> str:
+    is_localhost = request.url.hostname in ("localhost", "127.0.0.1", "::1")
+    if next_url and (
+        (next_url.startswith("/") and not next_url.startswith("//"))
+        or (is_localhost and next_url.startswith("http://localhost"))
+    ):
+        return next_url
+    return "/"
+
+
+def _session_cookie_header(request: Request, token: str, *, max_age: int) -> str:
+    secure_flag = "Secure; " if _is_https(request) else ""
+    return (
+        f"{_SESSION_COOKIE}={token}; "
+        f"HttpOnly; {secure_flag}SameSite=Lax; "
+        f"Max-Age={max_age}; Path=/"
+    )
+
+
+def _login_html(
+    error: str | None = None,
+    next_url: str = "",
+    mount: str = "",
+    *,
+    show_password: bool = True,
+    oidc_provider: str | None = None,
+) -> str:
+    error_block = f'<p class="error">{escape(error)}</p>' if error else ""
     next_value = escape(next_url, quote=True)
     next_field = f'<input type="hidden" name="next" value="{next_value}">' if next_url else ""
+    oidc_href = f"{mount}/api/auth/oidc/login"
+    if next_url:
+        oidc_href += f"?{urlencode({'next': next_url})}"
+    oidc_block = (
+        f'<a class="oidc-btn" href="{escape(oidc_href, quote=True)}">'
+        f"Sign in with {escape(oidc_provider)}</a>"
+        if oidc_provider
+        else ""
+    )
+    divider = '<hr class="divider">' if (oidc_provider and show_password) else ""
+    password_block = (
+        f"""<form method="POST">
+      {next_field}
+      <label for="username">Username</label>
+      <input type="text" id="username" name="username" autocomplete="username" required>
+      <label for="password">Password</label>
+      <input type="password" id="password" name="password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+    </form>"""
+        if show_password
+        else ""
+    )
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -99,6 +155,26 @@ def _login_html(error: bool = False, next_url: str = "", mount: str = "") -> str
       transition: background var(--transition-fast);
     }}
     button:hover {{ background: var(--accent-hover); }}
+    .oidc-btn {{
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: var(--target-min);
+      padding: var(--space-2);
+      background: var(--accent);
+      color: var(--accent-on);
+      border-radius: var(--radius-sm);
+      font-size: var(--font-size-input);
+      font-weight: 500;
+      text-decoration: none;
+    }}
+    .oidc-btn:hover {{ background: var(--accent-hover); }}
+    .divider {{
+      border: 0;
+      border-top: 1px solid var(--border-default);
+      margin: var(--space-5) 0;
+    }}
     .error {{
       color: var(--pending);
       font-size: var(--font-size-md);
@@ -114,14 +190,9 @@ def _login_html(error: bool = False, next_url: str = "", mount: str = "") -> str
   <div class="card">
     <h1>CMS Login</h1>
     {error_block}
-    <form method="POST">
-      {next_field}
-      <label for="username">Username</label>
-      <input type="text" id="username" name="username" autocomplete="username" required>
-      <label for="password">Password</label>
-      <input type="password" id="password" name="password" autocomplete="current-password" required>
-      <button type="submit">Sign in</button>
-    </form>
+    {oidc_block}
+    {divider}
+    {password_block}
   </div>
 </body>
 </html>"""
@@ -130,11 +201,36 @@ def _login_html(error: bool = False, next_url: str = "", mount: str = "") -> str
 def make_auth_routes(cms: CMS) -> list[Route]:
     """Build and return the session auth routes, closed over ``cms``."""
 
-    async def login_get(request: Request) -> HTMLResponse:
-        error = request.query_params.get("error") == "1"
+    oidc_client = OIDCClient(cms.oidc) if cms.oidc is not None else None
+
+    async def login_get(request: Request) -> Response:
+        raw_error = request.query_params.get("error")
         next_url = request.query_params.get("next", "")
         mount = cms.mount_path.rstrip("/")
-        return HTMLResponse(_login_html(error=error, next_url=next_url, mount=mount))
+
+        # When OIDC is the only configured login method, go straight to the IdP
+        # unless we are displaying an error (avoids redirect loops).
+        if oidc_client is not None and not cms.admin_users and not raw_error:
+            target = f"{mount}/api/auth/oidc/login"
+            if next_url:
+                target += f"?{urlencode({'next': next_url})}"
+            return RedirectResponse(target, status_code=302)
+
+        error_msg: str | None = None
+        if raw_error == "1":
+            error_msg = "Invalid username or password."
+        elif raw_error:
+            error_msg = raw_error
+
+        return HTMLResponse(
+            _login_html(
+                error=error_msg,
+                next_url=next_url,
+                mount=mount,
+                show_password=bool(cms.admin_users),
+                oidc_provider=cms.oidc.provider_name if cms.oidc else None,
+            )
+        )
 
     async def login_post(request: Request) -> Response:
         if cms.session_secret is None:
@@ -145,14 +241,13 @@ def make_auth_routes(cms: CMS) -> list[Route]:
             )
 
         form = await request.form()
-        username = form.get("username", "")
-        password = form.get("password", "")
-        next_url = form.get("next", "")
+        username = str(form.get("username", ""))
+        password = str(form.get("password", ""))
+        next_url = str(form.get("next", ""))
 
-        # Build redirect-to-error URL preserving next param
         error_url = "/api/auth/login?error=1"
         if next_url:
-            error_url += f"&next={next_url}"
+            error_url += f"&{urlencode({'next': next_url})}"
 
         admin_users = cms.admin_users or {}
         stored_hash = admin_users.get(username)
@@ -162,49 +257,83 @@ def make_auth_routes(cms: CMS) -> list[Route]:
         if not bcrypt.checkpw(password.encode(), stored_hash.encode()):
             return RedirectResponse(error_url, status_code=302)
 
-        # Valid credentials — issue session cookie.
-        # SameSite=Lax works everywhere this needs to cross an origin boundary:
-        # prod's joellithgow.com/cms.joellithgow.com are same-site subdomains,
-        # and local dev's localhost:4322/localhost:8001 are same-site too — the
-        # "site" comparison ignores port, only scheme+hostname matter, and both
-        # are plain "localhost". SameSite=None (the previous local-dev choice)
-        # requires Secure, which browsers enforce unconditionally regardless of
-        # whether the traffic is actually cross-site — and Secure cookies are
-        # never sent back over plain http, so that combination never actually
-        # worked; it silently dropped the cookie in real browsers.
-        is_localhost = request.url.hostname in ("localhost", "127.0.0.1", "::1")
-        secure_flag = "" if is_localhost else "Secure; "
         token = generate_session_token(username, cms.session_secret)
-        cookie = (
-            f"{_SESSION_COOKIE}={token}; "
-            f"HttpOnly; {secure_flag}SameSite=Lax; "
-            f"Max-Age={_COOKIE_MAX_AGE}; Path=/"
+        response = RedirectResponse(_safe_next(request, next_url), status_code=302)
+        response.headers["Set-Cookie"] = _session_cookie_header(
+            request, token, max_age=_COOKIE_MAX_AGE
         )
+        return response
 
-        # Validate next URL — allow absolute URLs to localhost (dev Astro server)
-        # and any path-only URL starting with "/".
-        if next_url and (
-            next_url.startswith("/")
-            or (is_localhost and next_url.startswith("http://localhost"))
-        ):
-            redirect_to = next_url
-        else:
-            redirect_to = "/"
+    async def oidc_login(request: Request) -> Response:
+        if oidc_client is None or cms.session_secret is None:
+            return Response("OIDC not configured", status_code=404, media_type="text/plain")
+        mount = cms.mount_path.rstrip("/")
+        next_url = request.query_params.get("next", "")
+        try:
+            auth_url, tx_value = await oidc_client.start_login(
+                request,
+                mount=mount,
+                next_url=next_url,
+                session_secret=cms.session_secret,
+            )
+        except OIDCError as exc:
+            return HTMLResponse(
+                _login_html(
+                    error=exc.message,
+                    next_url=next_url,
+                    mount=mount,
+                    show_password=bool(cms.admin_users),
+                    oidc_provider=cms.oidc.provider_name if cms.oidc else None,
+                ),
+                status_code=exc.status_code,
+            )
+        secure_flag = "Secure; " if _is_https(request) else ""
+        response = RedirectResponse(auth_url, status_code=302)
+        response.headers["Set-Cookie"] = (
+            f"{_OIDC_TX_COOKIE}={tx_value}; "
+            f"HttpOnly; {secure_flag}SameSite=Lax; Max-Age=600; Path=/"
+        )
+        return response
 
-        response = RedirectResponse(redirect_to, status_code=302)
-        response.headers["Set-Cookie"] = cookie
+    async def oidc_callback(request: Request) -> Response:
+        if oidc_client is None or cms.session_secret is None:
+            return Response("OIDC not configured", status_code=404, media_type="text/plain")
+        mount = cms.mount_path.rstrip("/")
+        secure_flag = "Secure; " if _is_https(request) else ""
+        clear_tx = (
+            f"{_OIDC_TX_COOKIE}=; HttpOnly; {secure_flag}SameSite=Lax; Max-Age=0; Path=/"
+        )
+        try:
+            user, next_url = await oidc_client.finish_login(
+                request,
+                tx_cookie=request.cookies.get(_OIDC_TX_COOKIE),
+                session_secret=cms.session_secret,
+            )
+        except OIDCError as exc:
+            response = HTMLResponse(
+                _login_html(
+                    error=exc.message,
+                    mount=mount,
+                    show_password=bool(cms.admin_users),
+                    oidc_provider=cms.oidc.provider_name if cms.oidc else None,
+                ),
+                status_code=exc.status_code,
+            )
+            response.headers["Set-Cookie"] = clear_tx
+            return response
+
+        token = generate_session_token(user, cms.session_secret)
+        response = RedirectResponse(_safe_next(request, next_url), status_code=302)
+        response.headers.append("Set-Cookie", clear_tx)
+        response.headers.append(
+            "Set-Cookie",
+            _session_cookie_header(request, token, max_age=_COOKIE_MAX_AGE),
+        )
         return response
 
     async def logout(request: Request) -> Response:
-        is_localhost = request.url.hostname in ("localhost", "127.0.0.1", "::1")
-        secure_flag = "" if is_localhost else "Secure; "
-        clear_cookie = (
-            f"{_SESSION_COOKIE}=; "
-            f"HttpOnly; {secure_flag}SameSite=Lax; "
-            f"Max-Age=0; Path=/"
-        )
         response = RedirectResponse("/api/auth/login", status_code=302)
-        response.headers["Set-Cookie"] = clear_cookie
+        response.headers["Set-Cookie"] = _session_cookie_header(request, "", max_age=0)
         return response
 
     async def me(request: Request) -> JSONResponse:
@@ -220,9 +349,17 @@ def make_auth_routes(cms: CMS) -> list[Route]:
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    return [
+    routes = [
         Route("/api/auth/login", endpoint=login_get, methods=["GET"]),
         Route("/api/auth/login", endpoint=login_post, methods=["POST"]),
         Route("/api/auth/logout", endpoint=logout, methods=["POST"]),
         Route("/api/auth/me", endpoint=me, methods=["GET"]),
     ]
+    if oidc_client is not None:
+        routes.extend(
+            [
+                Route("/api/auth/oidc/login", endpoint=oidc_login, methods=["GET"]),
+                Route("/api/auth/oidc/callback", endpoint=oidc_callback, methods=["GET"]),
+            ]
+        )
+    return routes
