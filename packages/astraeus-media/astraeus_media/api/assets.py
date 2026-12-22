@@ -26,6 +26,12 @@ def make_asset_routes(mk: MediaKit) -> list[Route]:
 
     async def list_assets(request: Request) -> JSONResponse:
         """``GET /assets`` — list assets with optional filters."""
+        if mk.config.require_read_auth:
+            from astraeus_media.auth import require_auth
+
+            if (err := await require_auth(request, mk)) is not None:
+                return err
+
         params = request.query_params
         try:
             limit = int(params.get("limit", 50))
@@ -47,6 +53,12 @@ def make_asset_routes(mk: MediaKit) -> list[Route]:
 
     async def get_asset(request: Request) -> JSONResponse:
         """``GET /assets/{key:path}`` — get one asset plus a presigned URL."""
+        if mk.config.require_read_auth:
+            from astraeus_media.auth import require_auth
+
+            if (err := await require_auth(request, mk)) is not None:
+                return err
+
         key = request.path_params["key"]
         asset = await mk.catalog.get_asset(key)
         if asset is None:

@@ -55,10 +55,23 @@ describe('media-api URLs', () => {
 
   it('finds the key in any rendition URL, and nothing in other URLs', () => {
     expect(keyFromUrl(`https://cms.example.com/media/iiif/${KEY}/full/1200,/0/default.webp`)).toBe(KEY)
+    expect(keyFromUrl(`https://media.example.com/derivatives/${KEY}/full/1200,/0/default.webp`)).toBe(KEY)
     expect(keyFromUrl(`/media/iiif/${KEY}/0,0,10,10/64,/0/default.jpg`)).toBe(KEY)
     expect(keyFromUrl(embedUrl(KEY))).toBe(KEY)
     expect(keyFromUrl('https://example.com/a.png')).toBeNull()
     expect(keyFromUrl('')).toBeNull()
+  })
+
+  it('uses mediaPublicUrl for embedUrl when configured', () => {
+    const prev = globalThis.__EDITOR_CONFIG__.mediaPublicUrl
+    globalThis.__EDITOR_CONFIG__.mediaPublicUrl = 'https://media.example.com/'
+    try {
+      const url = embedUrl(KEY)
+      expect(url).toBe('https://media.example.com/derivatives/originals/ab/cat%20photo.png/full/1200,/0/default.webp')
+      expect(keyFromUrl(url)).toBe(KEY)
+    } finally {
+      globalThis.__EDITOR_CONFIG__.mediaPublicUrl = prev
+    }
   })
 })
 

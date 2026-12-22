@@ -20,6 +20,11 @@ export function mediaBase() {
   return (CONFIG.mediaBase || '').replace(/\/$/, '')
 }
 
+/** Public CDN/bucket base URL for pre-rendered derivatives, or '' when unset. */
+export function mediaPublicUrl() {
+  return (CONFIG.mediaPublicUrl || '').replace(/\/$/, '')
+}
+
 /** True when the shell has a media library to show. */
 export function hasMedia() {
   return Boolean(CONFIG.mediaBase)
@@ -48,11 +53,17 @@ export const thumbUrl = key => iiifUrl(key, { region: 'square', size: '256,' })
 /**
  * The URL to put in a post: absolute, because the site is static and a
  * relative src would resolve against the site's host, and 1200 wide.
+ * When `mediaPublicUrl` is set, points directly at the public derivatives
+ * bucket so the site does not depend on hitting the CMS pod's /iiif redirect.
  *
  * @param {string} key
  * @returns {string}
  */
-export const embedUrl = key => iiifUrl(key, { size: '1200,', absolute: true })
+export function embedUrl(key) {
+  const pub = mediaPublicUrl()
+  if (pub) return `${pub}/derivatives/${keyPath(key)}/full/1200,/0/default.webp`
+  return iiifUrl(key, { size: '1200,', absolute: true })
+}
 
 /**
  * The asset key inside a URL made by iiifUrl/embedUrl, or null.
@@ -61,7 +72,7 @@ export const embedUrl = key => iiifUrl(key, { size: '1200,', absolute: true })
  * @returns {string|null}
  */
 export function keyFromUrl(url) {
-  const match = /\/iiif\/(.+?)\/(?:full|square|\d+,\d+,\d+,\d+)\/[^/]+\/0\/default\.\w+$/.exec(url || '')
+  const match = /\/(?:iiif|derivatives)\/(.+?)\/(?:full|square|\d+,\d+,\d+,\d+)\/[^/]+\/0\/default\.\w+$/.exec(url || '')
   if (!match) return null
   try {
     return match[1].split('/').map(decodeURIComponent).join('/')

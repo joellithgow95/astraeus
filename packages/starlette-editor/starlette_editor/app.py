@@ -31,6 +31,10 @@ class Editor:
         shell config and rendered in the floating toolbar.
     :param cms: The CMS instance to extend. Extension routes are registered at init time.
     :param media_base: Mount path of astraeus-media — enables the image picker in ImageField editing.
+    :param media_public_url: Optional public CDN/bucket base URL for pre-rendered
+        derivatives (e.g. ``"https://media.example.com"``). When set, the editor's
+        embed URLs point directly at ``{media_public_url}/derivatives/...`` instead
+        of ``{media_base}/iiif/...``.
     :param mount_path: The path this editor is mounted at.
     :param auth: Optional auth callable (request) -> bool protecting /shell.
     :param login_path: Where to redirect unauthenticated /shell visitors when
@@ -45,6 +49,7 @@ class Editor:
         cms: CMS,
         actions: list[dict] | None = None,
         media_base: str | None = None,
+        media_public_url: str | None = None,
         mount_path: str = "/editor",
         auth: Callable | None = None,
         login_path: str = "/api/auth/login",
@@ -53,6 +58,7 @@ class Editor:
         self.cms = cms
         self.actions = actions or []
         self.media_base = media_base
+        self.media_public_url = media_public_url
         self.mount_path = mount_path
         self.auth = auth
         self.login_path = login_path

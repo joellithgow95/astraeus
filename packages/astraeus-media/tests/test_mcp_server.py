@@ -586,3 +586,23 @@ async def test_confirm_upload_without_a_put_tells_the_agent_what_to_do():
 
     assert "No uploaded file" in result["error"]
     assert "prepare_upload" in result["hint"]
+
+
+@pytest.mark.anyio
+async def test_derivatives_public_url_returns_direct_rendition_urls():
+    from astraeus_media.mcp.server import build_mcp_server
+
+    mcp = build_mcp_server(
+        base_url="http://astraeus-cms:8000/media",
+        api_key="secret",
+        derivatives_public_url="https://media.example.com/",
+    )
+    url = await _call_tool(mcp, "get_iiif_url", key=PREPARED["key"], size="1200,")
+    assert url == f"https://media.example.com/derivatives/{PREPARED['key']}/full/1200,/0/default.webp"
+
+    post = AsyncMock(return_value=_mock_response(201, {"key": PREPARED["key"]}))
+    with patch("httpx.AsyncClient.post", post):
+        result = await _call_tool(mcp, "confirm_upload", **CONFIRM_BODY)
+    assert result["iiif_url"] == (
+        f"https://media.example.com/derivatives/{PREPARED['key']}/full/1200,/0/default.webp"
+    )
