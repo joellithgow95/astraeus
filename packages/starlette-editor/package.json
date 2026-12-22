@@ -8,7 +8,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "markdown-it": "^14",
+    "markdown-it": "^15.0.0",
     "prosemirror-collab": "^1.3",
     "prosemirror-commands": "^1.5",
     "prosemirror-example-setup": "^1.2",
