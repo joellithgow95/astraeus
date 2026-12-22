@@ -56,6 +56,7 @@ from starlette_cms.fields import (
     URLField,
 )
 from starlette_cms.media import MediaBackend
+from starlette_cms.oidc import OIDCConfig
 from starlette_cms.registry import block
 
 __version__ = "0.5.0"
@@ -68,6 +69,7 @@ _logging.getLogger("starlette_cms").addHandler(_logging.NullHandler())
 
 __all__ = [
     "CMS",
+    "OIDCConfig",
     "Doodle",
     "Drawing",
     "DrawingPath",
