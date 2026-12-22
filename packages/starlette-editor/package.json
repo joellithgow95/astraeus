@@ -24,7 +24,7 @@
     "prosemirror-view": "^1.36"
   },
   "devDependencies": {
-    "esbuild": "^0.24",
+    "esbuild": "^0.28.0",
     "happy-dom": "^20.10.6",
     "jsdom": "^29.1.1",
     "vitest": "^2.0"
