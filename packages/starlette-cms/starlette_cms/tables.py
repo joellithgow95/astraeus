@@ -83,7 +83,14 @@ class CMSDocumentVersion(Table):
     document_id = Varchar(length=36, index=True)
     version = Integer()
     body = JSON()
-    action = Varchar(length=16)  # "publish" | "revert"
+    action = Varchar(length=16)
+    # What happened to the document, so a revert can undo it:
+    #   "publish"   — published. From a changeset: it was live and stayed live
+    #                 (rows older than the next two values don't say)
+    #   "go_live"   — a changeset published a document that was not live
+    #   "take_down" — a changeset unpublished a live document
+    #   "delete"    — a changeset deleted it
+    #   "revert"    — a changeset's change to it was undone
     changeset_id = Varchar(length=36, null=True, required=False)
     created_at = Timestamptz()
 
