@@ -17,6 +17,7 @@ classifiers = [
 dependencies = [
     "opentelemetry-sdk>=1.25",
     "opentelemetry-exporter-otlp-proto-grpc>=1.25",
+    "opentelemetry-instrumentation-logging>=0.65b0",
     "opentelemetry-instrumentation-starlette>=0.46b0",
     "structlog>=24.0",
     "pydantic>=2.0",
