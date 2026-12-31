@@ -1,6 +1,6 @@
 # ADR 006 — Webhooks for build triggers, not direct Netlify/Vercel integration
 
-**Status:** Accepted  
+**Status:** Accepted. Partly superseded by [ADR 028](028-background-work-in-the-cms.md): deliveries are retried  
 **Date:** 2026-05-28
 
 ---

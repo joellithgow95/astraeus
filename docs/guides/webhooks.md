@@ -73,10 +73,13 @@ curl -X DELETE http://localhost:8000/cms/api/webhooks/{id} \
 
 ## Delivery behavior
 
-Webhooks are **fire-and-forget** in v1:
+Webhooks are delivered in the background, **at least once** while the CMS keeps running, up to the retry limit:
 
 - Delivery uses `httpx.AsyncClient` with a 10-second timeout
-- Failed deliveries are logged but not retried
+- A network error, a timeout, a 5xx, or a 408, 425 or 429 is retried after 2 seconds, 10 seconds, 1 minute and 5 minutes. Any other 4xx is not
+- An event can arrive twice, if the first response was lost or too slow, so receivers should tolerate repeats
+- Retries are held in memory: a restart drops the ones still waiting, and logs `starlette_cms.webhook.gave_up`
+- The CMS logs the receiver's host, not its URL, because the URL is a credential. `httpx` logs whole URLs at INFO unless its logger is set to WARNING, which `astraeus-otel` does
 - Errors do not block the original request — if a webhook fails, the document operation still succeeds
 - Delivery is async — webhooks fire as background tasks after the response is sent
 

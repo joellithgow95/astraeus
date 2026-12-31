@@ -1,11 +1,12 @@
 """
-Scheduler — publish changesets whose ``publish_at`` is in the past.
+Scheduler — publish changesets whose ``publish_at`` has passed.
 
-Designed to be called from a cron job or CLI command::
-
-    from starlette_cms.scheduler import check_scheduled_changesets
+A running CMS does this itself, every ``CMS(scheduler_interval=...)`` seconds.
+Running it in another process works too, but use an instance with your document
+types registered: one without them can't validate drafts or check references::
 
     published_ids = await check_scheduled_changesets(cms)
+    await cms.background.wait()  # let the webhooks out before the process ends
 """
 
 from __future__ import annotations
@@ -27,8 +28,8 @@ async def check_scheduled_changesets(cms: CMS) -> list[str]:
     """
     Publish any changesets whose ``publish_at`` is in the past.
 
-    Returns a list of changeset IDs that were published.
-    Designed to be called from a cron job or CLI command.
+    One that can't be published is logged, stays scheduled and is tried again on
+    the next call.
 
     :param cms: The CMS instance to publish against.
     :returns: List of changeset IDs that were published.
@@ -66,3 +67,14 @@ async def check_scheduled_changesets(cms: CMS) -> list[str]:
             )
 
     return published_ids
+
+
+async def run_scheduler(cms: CMS, interval: float) -> None:
+    """Publish due changesets now and every *interval* seconds until the CMS closes."""
+    while True:
+        try:
+            await check_scheduled_changesets(cms)
+        except Exception as exc:
+            logger.error("starlette_cms.scheduler.check_failed", exc_info=exc)
+        if not await cms.background.pause(interval):
+            return

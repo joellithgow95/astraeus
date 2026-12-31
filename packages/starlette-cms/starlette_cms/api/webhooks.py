@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 import httpx
 import structlog
@@ -27,42 +27,78 @@ tracer = trace.get_tracer(__name__)
 
 
 # ---------------------------------------------------------------------------
-# Fire-and-forget delivery
+# Delivery, in the background
 # ---------------------------------------------------------------------------
 
 
-async def _deliver(url: str, payload: dict[str, Any]) -> None:
-    """POST *payload* to *url*; swallow transport errors and log failures."""
+#: Seconds to wait before each retry of a failed delivery.
+RETRY_DELAYS: tuple[float, ...] = (2, 10, 60, 300)
+
+#: Refusals worth another try. Any other 4xx says the request itself is wrong.
+_RETRY_STATUSES = frozenset({408, 425, 429})
+
+
+async def deliver(cms: CMS, url: str, payload: dict[str, Any]) -> None:
+    """
+    POST *payload* to *url*, retrying what looks temporary (ADR 028).
+
+    Never raises. A receiver can get the same event twice: a response that is lost
+    or late looks the same from here as one that never came.
+    """
+    for delay in (*RETRY_DELAYS, None):
+        if await _attempt(url, payload, will_retry=delay is not None):
+            return
+        if delay is None or not await cms.background.pause(delay):
+            break
+    logger.error(
+        "starlette_cms.webhook.gave_up",
+        host=urlsplit(url).hostname,
+        webhook_event=payload.get("event", ""),
+    )
+
+
+async def _attempt(url: str, payload: dict[str, Any], *, will_retry: bool) -> bool:
+    """One POST. ``True`` when there is nothing left to do: delivered, or refused for good."""
     event = payload.get("event", "")
+    # A webhook URL is a credential, so logs and traces only get its host.
+    host = urlsplit(url).hostname
     with tracer.start_as_current_span("cms.webhooks.deliver") as span:
-        span.set_attribute("url", url)
+        span.set_attribute("host", host or "")
         span.set_attribute("event", event)
         try:
             async with httpx.AsyncClient(timeout=10) as client:
                 resp = await client.post(url, json=payload)
-                if resp.status_code >= 400:
-                    span.set_status(StatusCode.ERROR, f"HTTP {resp.status_code}")
-                    logger.warning(
-                        "starlette_cms.webhook.delivery_failed",
-                        url=url,
-                        event=event,
-                        status_code=resp.status_code,
-                    )
-                else:
-                    logger.debug(
-                        "starlette_cms.webhook.delivered",
-                        url=url,
-                        event=event,
-                        status_code=resp.status_code,
-                    )
         except Exception as exc:  # noqa: BLE001
-            span.set_status(StatusCode.ERROR, str(exc))
+            span.set_status(StatusCode.ERROR, type(exc).__name__)
             logger.warning(
                 "starlette_cms.webhook.delivery_error",
-                url=url,
-                event=event,
-                exc_info=exc,
+                host=host,
+                webhook_event=event,
+                error=type(exc).__name__,
+                will_retry=will_retry,
             )
+            return False
+
+        status = resp.status_code
+        if status < 400:
+            logger.debug(
+                "starlette_cms.webhook.delivered",
+                host=host,
+                webhook_event=event,
+                status_code=status,
+            )
+            return True
+
+        temporary = status >= 500 or status in _RETRY_STATUSES
+        span.set_status(StatusCode.ERROR, f"HTTP {status}")
+        logger.warning(
+            "starlette_cms.webhook.delivery_failed",
+            host=host,
+            webhook_event=event,
+            status_code=status,
+            will_retry=temporary and will_retry,
+        )
+        return not temporary
 
 
 async def fire_event(
@@ -106,7 +142,6 @@ async def fire_event(
     # covering AI and human writes alike.
     await cms.event_bus.broadcast(payload)
 
-    loop = asyncio.get_running_loop()
     for row in rows:
         raw_events = row.get("events", "[]")
         if isinstance(raw_events, str):
@@ -122,11 +157,7 @@ async def fire_event(
             events_list = raw_events if isinstance(raw_events, list) else []
 
         if event in events_list:
-            task = loop.create_task(_deliver(row["url"], payload))
-            # Prevent unhandled-task-exception warnings; _deliver logs its own errors
-            task.add_done_callback(
-                lambda t: t.exception() if not t.cancelled() else None
-            )
+            cms.background.spawn(deliver(cms, row["url"], payload))
 
 
 # ---------------------------------------------------------------------------
