@@ -116,7 +116,8 @@ def _setup_logs(config) -> None:
     set_logger_provider(log_provider)
 
     # Bridge: stdlib logging → OTEL logs signal
-    from opentelemetry.sdk._logs import LoggingHandler
+    # (the SDK's own LoggingHandler was removed; this one works on old and new SDKs)
+    from opentelemetry.instrumentation.logging.handler import LoggingHandler
 
     otel_handler = LoggingHandler(level=config.log_level, logger_provider=log_provider)
 
