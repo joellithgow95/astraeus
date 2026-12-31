@@ -23,6 +23,7 @@ Supported URL schemes:
 from __future__ import annotations
 
 import warnings
+from typing import Any
 from urllib.parse import urlparse
 
 import structlog
@@ -38,6 +39,27 @@ from starlette_cms.tables import (
 )
 
 logger = structlog.get_logger(__name__)
+
+
+def write_transaction() -> Any:
+    """
+    A transaction for a group of writes that must all land or none.
+
+    On SQLite it takes the write lock up front: a transaction that reads first and
+    writes later can otherwise fail because someone else wrote in between.
+    Start fire-and-forget tasks after the block, not inside it, or they inherit
+    a connection that is about to close::
+
+        async with write_transaction():
+            await CMSDocument.update(...).run()
+            await CMSChangeset.update(...).run()
+    """
+    engine = CMSDocument._meta.db
+    if engine.engine_type == "sqlite":
+        from piccolo.engine.sqlite import TransactionType
+
+        return engine.transaction(transaction_type=TransactionType.immediate)
+    return engine.transaction()
 
 
 class CMSDatabase:

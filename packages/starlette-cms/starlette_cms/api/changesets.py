@@ -23,12 +23,16 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from starlette_cms.auth import require_auth
+from starlette_cms.db import write_transaction
 from starlette_cms.tables import CMSChangeset, CMSChangesetDocument, CMSDocument, CMSDocumentVersion, CMSWebhook
 
 if TYPE_CHECKING:
     from starlette_cms.app import CMS
 
 logger = structlog.get_logger(__name__)
+
+#: Version rows a changeset publish writes (see ``CMSDocumentVersion.action``).
+PUBLISH_ACTIONS = ("publish", "go_live", "take_down", "delete")
 
 
 # ---------------------------------------------------------------------------
@@ -204,12 +208,14 @@ async def _fire_changeset_webhook(
             )
 
 
-async def _publish_changeset_logic(changeset_id: str, cms: "CMS") -> dict[str, Any] | None:
+async def _apply_changeset(
+    changeset_id: str, cms: CMS, now: datetime
+) -> tuple[dict[str, Any], list[str], list[str]] | None:
     """
-    Core publish logic — shared between the HTTP endpoint and the scheduler.
+    Make every change a changeset holds and mark it published. Run in a transaction.
 
-    Returns the updated changeset dict on success, or None if not found.
-    Raises ValueError with a message if the changeset is in the wrong state.
+    :returns: ``(changeset, document ids, deleted ids)``, or ``None`` if not found.
+    :raises ValueError: if the changeset, or a change in it, can't be published.
     """
     rows = await CMSChangeset.select().where(CMSChangeset.id == changeset_id).run()
     if not rows:
@@ -218,8 +224,6 @@ async def _publish_changeset_logic(changeset_id: str, cms: "CMS") -> dict[str, A
     changeset = rows[0]
     if changeset["status"] not in ("open", "review", "scheduled"):
         raise ValueError(f"Changeset status is {changeset['status']!r}; must be 'open', 'review', or 'scheduled'")
-
-    now = datetime.now(UTC)
 
     # Collect document IDs
     join_rows = (
@@ -266,10 +270,21 @@ async def _publish_changeset_logic(changeset_id: str, cms: "CMS") -> dict[str, A
                 current_body = json.loads(current_body)
             except Exception:
                 current_body = {}
+        draft_published = doc_row.get("draft_published")
+        was_live = doc_row.get("published") is True
+        will_be_live = draft_published is not False
+        if doc_row.get("draft_deleted") is True:
+            action = "delete"
+        elif was_live and not will_be_live:
+            action = "take_down"
+        elif will_be_live and not was_live:
+            action = "go_live"
+        else:
+            action = "publish"
         await _snapshot_document_version(
             doc_id=doc_id,
             body=current_body or {},
-            action="publish",
+            action=action,
             changeset_id=changeset_id,
             now=now,
         )
@@ -296,7 +311,6 @@ async def _publish_changeset_logic(changeset_id: str, cms: "CMS") -> dict[str, A
             continue
 
         # Build update fields — default to publishing (backward compat)
-        draft_published = doc_row.get("draft_published")
         if draft_published is not None:
             update_fields: dict[Any, Any] = {
                 CMSDocument.published: draft_published,
@@ -355,6 +369,27 @@ async def _publish_changeset_logic(changeset_id: str, cms: "CMS") -> dict[str, A
         .where(CMSChangeset.id == changeset_id)
         .run()
     )
+
+    return changeset, doc_ids, deleted_ids
+
+
+async def _publish_changeset_logic(changeset_id: str, cms: "CMS") -> dict[str, Any] | None:
+    """
+    Core publish logic — shared between the HTTP endpoint and the scheduler.
+
+    Returns the updated changeset dict on success, or None if not found.
+    Raises ValueError with a message if the changeset is in the wrong state.
+    """
+    now = datetime.now(UTC)
+
+    # All or nothing: an error part-way (a staged deletion that a reference
+    # blocks) rolls back the documents already promoted. The status is read in
+    # here too, so two publishes at once can't both go through.
+    async with write_transaction():
+        applied = await _apply_changeset(changeset_id, cms, now)
+    if applied is None:
+        return None
+    changeset, doc_ids, deleted_ids = applied
 
     # Fire webhook (fire-and-forget)
     loop = asyncio.get_running_loop()
@@ -629,6 +664,120 @@ async def link_document_to_changeset(
         )
     ).run()
     return (new_cs_id, auto_title)
+
+
+async def _revert_changeset(
+    changeset_id: str, only_doc_id: str | None, cms: CMS, now: datetime
+) -> JSONResponse | tuple[list[tuple[dict[str, Any], str]], list[str]]:
+    """
+    Undo what publishing a changeset did to its documents. Run in a transaction.
+
+    An edit gets its earlier text back, a takedown goes live again, and a document
+    the changeset first put live comes down but keeps its text, back among the
+    drafts. A deletion can't be undone: the snapshot holds only the body.
+
+    :returns: an error response, written before any change is made, or
+        ``([(updated row, event to fire)], [ids not restored])``.
+    """
+    versions = (
+        await CMSDocumentVersion.select()
+        .where(
+            CMSDocumentVersion.changeset_id == changeset_id,
+            CMSDocumentVersion.action.is_in(list(PUBLISH_ACTIONS)),
+        )
+        .run()
+    )
+    if not versions:
+        return JSONResponse(
+            {"error": "No version snapshots found for this changeset"}, status_code=404
+        )
+    if only_doc_id:
+        versions = [v for v in versions if v["document_id"] == only_doc_id]
+        if not versions:
+            return JSONResponse(
+                {"error": f"No snapshot for document {only_doc_id!r} in this changeset"},
+                status_code=404,
+            )
+
+    # Check every document before changing any.
+    found: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    not_restored: list[str] = []
+    for ver in versions:
+        doc_id = ver["document_id"]
+        later = (
+            await CMSDocumentVersion.select()
+            .where(
+                CMSDocumentVersion.document_id == doc_id,
+                CMSDocumentVersion.action.is_in(list(PUBLISH_ACTIONS)),
+                CMSDocumentVersion.version > ver["version"],
+            )
+            .order_by(CMSDocumentVersion.version, ascending=False)
+            .limit(1)
+            .run()
+        )
+        if later:
+            other = later[0].get("changeset_id")
+            error = (
+                f"Document {doc_id!r} was published by a later changeset — revert that one first"
+                if other
+                else f"Document {doc_id!r} was published again since, so it can't be reverted"
+            )
+            return JSONResponse(
+                {"error": error, "conflict_changeset_id": other}, status_code=409
+            )
+        rows = await CMSDocument.select().where(CMSDocument.id == doc_id).run()
+        if rows:
+            found.append((ver, rows[0]))
+        else:
+            not_restored.append(doc_id)
+    if not found:
+        return JSONResponse(
+            {
+                "error": "The documents were deleted, and a deletion can't be reverted",
+                "not_restored": not_restored,
+            },
+            status_code=409,
+        )
+
+    reverted: list[tuple[dict[str, Any], str]] = []
+    for ver, row in found:
+        doc_id = row["id"]
+        goes_down = ver["action"] == "go_live"
+        body = row["body"] if goes_down else ver["body"]
+        if isinstance(body, str):
+            body = json.loads(body)
+        update: dict[Any, Any] = {
+            CMSDocument.body: json.dumps(body),
+            CMSDocument.updated_at: now,
+        }
+        live = row["published"] is True
+        if goes_down:
+            live = update[CMSDocument.published] = False
+            # In no changeset, the draft would be waiting where nobody looks.
+            await link_new_draft_to_default_changeset(
+                doc_id, row["doc_type"], cms.default_changeset
+            )
+        elif ver["action"] == "take_down":
+            live = update[CMSDocument.published] = True
+        await CMSDocument.update(update).where(CMSDocument.id == doc_id).run()
+        await _snapshot_document_version(
+            doc_id=doc_id, body=body, action="revert", changeset_id=changeset_id, now=now
+        )
+
+        if live:
+            event = "document.published"
+        else:
+            event = "document.unpublished" if goes_down else "document.updated"
+        reverted.append(({**row, "body": body}, event))
+
+    # One document out of several leaves the changeset published.
+    if not only_doc_id:
+        await (
+            CMSChangeset.update({CMSChangeset.status: "reverted"})
+            .where(CMSChangeset.id == changeset_id)
+            .run()
+        )
+    return reverted, not_restored
 
 
 # ---------------------------------------------------------------------------
@@ -1023,90 +1172,44 @@ def make_changeset_routes(cms: "CMS") -> list[Route]:
         # Optional: revert a single doc from the changeset
         doc_id_param = request.path_params.get("doc_id")
 
-        version_rows = (
-            await CMSDocumentVersion.select()
-            .where(
-                CMSDocumentVersion.changeset_id == changeset_id,
-                CMSDocumentVersion.action == "publish",
-            )
-            .run()
-        )
-        if not version_rows:
-            return JSONResponse(
-                {"error": "No version snapshots found for this changeset"},
-                status_code=404,
-            )
-
-        if doc_id_param:
-            version_rows = [v for v in version_rows if v["document_id"] == doc_id_param]
-            if not version_rows:
-                return JSONResponse(
-                    {"error": f"No snapshot for document {doc_id_param!r} in this changeset"},
-                    status_code=404,
-                )
-
         now = datetime.now(UTC)
-        reverted_docs = []
+        async with write_transaction():
+            result = await _revert_changeset(changeset_id, doc_id_param, cms, now)
+        if isinstance(result, JSONResponse):
+            return result
+        reverted, not_restored = result
 
-        for ver in version_rows:
-            did = ver["document_id"]
+        import starlette_cms.api.webhooks as _webhooks_module
 
-            # Check if a LATER changeset published this doc
-            later_versions = (
-                await CMSDocumentVersion.select()
-                .where(
-                    CMSDocumentVersion.document_id == did,
-                    CMSDocumentVersion.action == "publish",
-                    CMSDocumentVersion.changeset_id != changeset_id,
-                )
-                .order_by(CMSDocumentVersion.version, ascending=False)
-                .limit(1)
-                .run()
-            )
-            if later_versions and later_versions[0]["version"] > ver["version"]:
-                return JSONResponse(
+        loop = asyncio.get_running_loop()
+        for row, event in reverted:
+            # An open editor still holds the withdrawn text and would write it back
+            # on its next keystroke, unless it is working on a newer draft.
+            if row.get("draft_body") is None:
+                await cms.collab_manager.apply_external_update(
+                    row["id"],
                     {
-                        "error": f"Document {did!r} was published by a later changeset — revert that one first",
-                        "conflict_changeset_id": later_versions[0].get("changeset_id"),
+                        a.field: row["body"].get(a.field)
+                        for a in cms.collab_manager.authorities_for(row["id"])
                     },
-                    status_code=409,
+                    source="revert",
+                    write_draft=False,
                 )
-
-            # Restore the body from before this changeset published
-            restore_body = ver["body"]
-            if isinstance(restore_body, str):
-                try:
-                    restore_body = json.loads(restore_body)
-                except Exception:
-                    restore_body = {}
-
-            await CMSDocument.update(
-                {
-                    CMSDocument.body: json.dumps(restore_body),
-                    CMSDocument.updated_at: now,
-                }
-            ).where(CMSDocument.id == did).run()
-
-            # Record the revert as a new version
-            await _snapshot_document_version(
-                doc_id=did,
-                body=restore_body,
-                action="revert",
-                changeset_id=changeset_id,
-                now=now,
+            # Ordinary document events, so webhooks that rebuild the site on a
+            # publish also rebuild it on a revert.
+            loop.create_task(
+                _webhooks_module.fire_event(
+                    cms, event, row["id"], row["doc_type"], row.get("slug", "")
+                )
             )
-            reverted_docs.append(did)
 
-        # Mark changeset as reverted (only if all docs reverted)
-        if not doc_id_param:
-            await CMSChangeset.update(
-                {CMSChangeset.status: "reverted"}
-            ).where(CMSChangeset.id == changeset_id).run()
-
-        return JSONResponse({
-            "reverted": True,
-            "document_ids": reverted_docs,
-        })
+        return JSONResponse(
+            {
+                "reverted": True,
+                "document_ids": [row["id"] for row, _ in reverted],
+                "not_restored": not_restored,
+            }
+        )
 
     async def changeset_diff(request: Request) -> JSONResponse:
         if cms.read_auth:
