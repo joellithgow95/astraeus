@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 
 import astraeus_otel.setup as _setup_module
@@ -73,3 +74,10 @@ def test_setup_telemetry_resets_for_tests():
     # Can now call setup_telemetry() again without it being a no-op
     setup_telemetry(config)
     assert _setup_module._configured is True
+
+
+def test_setup_telemetry_keeps_request_urls_out_of_the_logs():
+    """httpx logs whole URLs at INFO, and a webhook URL is a credential."""
+    setup_telemetry(TelemetryConfig(service_name="quiet", log_level=logging.INFO))
+    assert not logging.getLogger("httpx").isEnabledFor(logging.INFO)
+    assert logging.getLogger("httpx").isEnabledFor(logging.WARNING)
