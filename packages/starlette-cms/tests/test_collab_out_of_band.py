@@ -94,9 +94,21 @@ def _text(doc: dict) -> str:
     )
 
 
+def _recv(ws) -> dict:
+    """The next message about the document's content.
+
+    The first edit also tells its sender which changeset it joined, right after
+    confirming the steps. That notice is not what these tests are about.
+    """
+    msg = ws.receive_json()
+    while msg["type"] == "changeset":
+        msg = ws.receive_json()
+    return msg
+
+
 def _send(ws, steps, version, client_id="editor"):
     ws.send_json({"type": "steps", "steps": steps, "clientID": client_id, "version": version})
-    return ws.receive_json()
+    return _recv(ws)
 
 
 def _type(ws, text: str, at: int, version: int) -> int:
@@ -124,7 +136,7 @@ def test_a_save_carrying_the_loaded_body_is_refused_while_the_editor_is_open(ser
     client, _, doc_id = server
 
     with client.websocket_connect(_url(doc_id)) as ws:
-        assert ws.receive_json()["type"] == "init"
+        assert _recv(ws)["type"] == "init"
         version = _type(ws, " Typed.", 14, 0)
 
         resp = client.patch(
@@ -151,7 +163,7 @@ def test_a_body_write_at_the_current_version_reaches_the_open_editor(server):
     client, _, doc_id = server
 
     with client.websocket_connect(_url(doc_id)) as ws:
-        assert ws.receive_json()["type"] == "init"
+        assert _recv(ws)["type"] == "init"
         version = _type(ws, " Typed.", 14, 0)
 
         resp = client.patch(
@@ -160,7 +172,7 @@ def test_a_body_write_at_the_current_version_reaches_the_open_editor(server):
         )
         assert resp.status_code == 200, resp.text
 
-        msg = ws.receive_json()
+        msg = _recv(ws)
         assert msg["type"] == "steps", "the open editor was not told its text changed"
         assert msg["clientIDs"] == ["server:patch"]
         assert msg["origin"] == "patch"
@@ -176,7 +188,7 @@ def test_a_rest_write_to_the_body_is_not_reverted_by_the_next_keystroke(server):
     replacement = _doc("Written by MCP")
 
     with client.websocket_connect(_url(doc_id)) as ws:
-        ws.receive_json()
+        _recv(ws)
         version = _type(ws, "!", 14, 0)
 
         resp = client.patch(
@@ -184,7 +196,7 @@ def test_a_rest_write_to_the_body_is_not_reverted_by_the_next_keystroke(server):
             json={"body": {"body": replacement}, "base_version": version},
         )
         assert resp.status_code == 200, resp.text
-        folded = ws.receive_json()
+        folded = _recv(ws)
         assert folded["type"] == "steps"
 
         # The editor rebases onto the folded step and keeps typing.
@@ -201,7 +213,7 @@ def test_a_write_to_other_fields_keeps_the_typed_body_and_the_session_version(se
     client, cms, doc_id = server
 
     with client.websocket_connect(_url(doc_id)) as ws:
-        ws.receive_json()
+        _recv(ws)
         version = _type(ws, " Typed.", 14, 0)
 
         resp = client.patch(f"/api/documents/{doc_id}", json={"body": {"title": "New title"}})
@@ -223,12 +235,12 @@ def test_discarding_a_draft_resets_the_open_editor_instead_of_being_undone(serve
     client.post(f"/api/documents/{doc_id}/publish")
 
     with client.websocket_connect(_url(doc_id)) as ws:
-        ws.receive_json()
+        _recv(ws)
         version = _type(ws, "?", 14, 0)
         assert _draft(client, doc_id)["has_draft"]
 
         assert client.post(f"/api/documents/{doc_id}/discard-draft").status_code == 200
-        reset = ws.receive_json()
+        reset = _recv(ws)
         assert reset["type"] == "steps" and reset["origin"] == "discard"
         assert reset["version"] == version + 1
         assert not _draft(client, doc_id)["has_draft"]
@@ -253,14 +265,14 @@ def test_the_step_log_replays_to_the_stored_document_across_sessions_and_writes(
     client, cms, doc_id = server
 
     with client.websocket_connect(_url(doc_id)) as ws:
-        ws.receive_json()
+        _recv(ws)
         version = _type(ws, " One.", 14, 0)
         resp = client.patch(
             f"/api/documents/{doc_id}",
             json={"body": {"body": _doc("Replaced")}, "base_version": version},
         )
         assert resp.status_code == 200, resp.text
-        version = ws.receive_json()["version"]
+        version = _recv(ws)["version"]
         version = _type(ws, " Two.", 9, version)
 
     # The session ends and is forgotten; a REST write lands with nobody editing.
@@ -268,7 +280,7 @@ def test_the_step_log_replays_to_the_stored_document_across_sessions_and_writes(
     client.patch(f"/api/documents/{doc_id}", json={"body": {"body": _doc("Offline")}})
 
     with client.websocket_connect(_url(doc_id)) as ws:
-        init = ws.receive_json()
+        init = _recv(ws)
         _type(ws, " Three.", 8, init["version"])
 
     stored = _draft(client, doc_id)["body"]["body"]
@@ -306,7 +318,7 @@ def test_a_legacy_log_replays_from_the_document_it_was_written_over():
 def test_history_endpoint_lists_baselines_and_write_order(server):
     client, _, doc_id = server
     with client.websocket_connect(_url(doc_id)) as ws:
-        ws.receive_json()
+        _recv(ws)
         _type(ws, "ab", 14, 0)
 
     data = client.get(f"/api/documents/{doc_id}/history/100").json()

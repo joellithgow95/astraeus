@@ -114,7 +114,7 @@ def test_initial_migration_module():
 # ---------------------------------------------------------------------------
 
 
-async def test_forwards_fake_on_existing_db():
+async def test_forwards_fake_on_existing_db(monkeypatch):
     """
     Running forwards with fake=True on an existing DB records all migration rows
     without re-creating the tables.
@@ -140,6 +140,8 @@ async def test_forwards_fake_on_existing_db():
 
         # --fake: piccolo skips MigrationManager.run() entirely, so no
         # engine_finder() is called — safe to run without piccolo_conf.
+        # It asks for confirmation when faking more than one migration.
+        monkeypatch.setattr("builtins.input", lambda *_: "y")
         runner = ForwardsMigrationManager(app_name="starlette_cms", fake=True)
         await runner.run_migrations(APP_CONFIG)
 
