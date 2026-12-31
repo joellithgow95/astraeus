@@ -125,6 +125,10 @@ def _setup_logs(config) -> None:
     root.setLevel(config.log_level)
     root.addHandler(otel_handler)
 
+    # httpx logs every request's full URL at INFO, and some URLs are credentials
+    # (a build hook, or a webhook with a key in its query).
+    logging.getLogger("httpx").setLevel(max(config.log_level, logging.WARNING))
+
 
 def _setup_structlog(config) -> None:
     """Configure structlog processor chain and add a StreamHandler to root logger."""
