@@ -50,6 +50,9 @@ class CMS:
     :param media_backend: Optional :class:`~starlette_cms.media.MediaBackend`
         implementation.  When set, ``ImageField`` values are validated against
         the backend on document create/patch.
+    :param scheduler_interval: Seconds between checks for scheduled changesets that
+        are due; they publish at most this late. ``None`` turns the check off, for a
+        deployment that runs ``check_scheduled_changesets`` itself.
     """
 
     def __init__(
@@ -68,6 +71,7 @@ class CMS:
         cors_origins: list[str] | None = None,
         verify_collab: bool = False,
         default_changeset: str | None = None,
+        scheduler_interval: float | None = 30.0,
     ) -> None:
         self.database_url = database_url
         self.auth = auth
@@ -85,6 +89,7 @@ class CMS:
         # leaves a draft in no changeset and an unattached edit gets its own
         # date-titled one.
         self.default_changeset = default_changeset
+        self.scheduler_interval = scheduler_interval
 
         self.registry = BlockRegistry()
         self._document_types: dict[str, type] = {}
@@ -92,7 +97,10 @@ class CMS:
         self._app: Starlette | None = None  # built lazily on first access
         self._db: Any = None  # CMSDatabase instance, set in lifespan
 
+        from starlette_cms.background import BackgroundTasks
         from starlette_cms.collab import CollabManager, DocumentEventBus
+
+        self.background = BackgroundTasks()
 
         # ADR 024 spike: apply collab steps server-side instead of trusting the
         # client's document. Needs the ``collab-verify`` extra.
@@ -331,13 +339,18 @@ class CMS:
         """Composable lifespan context manager."""
         from starlette_cms import __version__
         from starlette_cms.db import CMSDatabase
+        from starlette_cms.scheduler import run_scheduler
 
         logger.info("starlette_cms.startup", version=__version__, database_url=self.database_url)
         self._db = CMSDatabase(database_url=self.database_url)
         await self._db.init()
+        self.background.open()
+        if self.scheduler_interval is not None:
+            self.background.spawn(run_scheduler(self, self.scheduler_interval))
         try:
             yield
         finally:
+            await self.background.close()
             await self._db.close()
             logger.info("starlette_cms.shutdown")
 

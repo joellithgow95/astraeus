@@ -186,7 +186,6 @@ async def _fire_changeset_webhook(
         "timestamp": now.isoformat(),
     }
 
-    loop = asyncio.get_running_loop()
     for row in rows:
         raw_events = row.get("events", "[]")
         if isinstance(raw_events, str):
@@ -202,10 +201,7 @@ async def _fire_changeset_webhook(
             events_list = raw_events if isinstance(raw_events, list) else []
 
         if event in events_list:
-            task = loop.create_task(_webhooks_module._deliver(row["url"], payload))
-            task.add_done_callback(
-                lambda t: t.exception() if not t.cancelled() else None
-            )
+            cms.background.spawn(_webhooks_module.deliver(cms, row["url"], payload))
 
 
 async def _apply_changeset(
@@ -391,9 +387,8 @@ async def _publish_changeset_logic(changeset_id: str, cms: "CMS") -> dict[str, A
         return None
     changeset, doc_ids, deleted_ids = applied
 
-    # Fire webhook (fire-and-forget)
-    loop = asyncio.get_running_loop()
-    loop.create_task(
+    # Fire the webhook in the background
+    cms.background.spawn(
         _fire_changeset_webhook(
             cms,
             "changeset.published",
@@ -1181,7 +1176,6 @@ def make_changeset_routes(cms: "CMS") -> list[Route]:
 
         import starlette_cms.api.webhooks as _webhooks_module
 
-        loop = asyncio.get_running_loop()
         for row, event in reverted:
             # An open editor still holds the withdrawn text and would write it back
             # on its next keystroke, unless it is working on a newer draft.
@@ -1197,7 +1191,7 @@ def make_changeset_routes(cms: "CMS") -> list[Route]:
                 )
             # Ordinary document events, so webhooks that rebuild the site on a
             # publish also rebuild it on a revert.
-            loop.create_task(
+            cms.background.spawn(
                 _webhooks_module.fire_event(
                     cms, event, row["id"], row["doc_type"], row.get("slug", "")
                 )

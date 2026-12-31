@@ -114,7 +114,9 @@ def scheduler_run(database_url: str) -> None:
     """
     Publish any changesets whose scheduled publish time has passed.
 
-    Designed to be called from cron. Exits 0 on success, 1 on error.
+    A running CMS already does this. Use this only when it is started with
+    scheduler_interval=None: with no document types loaded, this command can't
+    validate drafts or check what a deletion would break.
 
     Examples::
 
@@ -145,7 +147,9 @@ async def _run_scheduler(database_url: str) -> list[str]:
     db = CMSDatabase(database_url=database_url)
     await db.init()
     try:
-        return await check_scheduled_changesets(cms)
+        published = await check_scheduled_changesets(cms)
+        await cms.background.wait()  # the webhooks: this process ends next
+        return published
     finally:
         await db.close()
 
