@@ -8,9 +8,6 @@ build/
 .venv/
 .env
 
-# UV
-uv.lock
-
 # Editor
 .vscode/
 .idea/
@@ -29,7 +26,6 @@ pyrightconfig.json
 
 # Node (starlette-editor frontend)
 node_modules/
-package-lock.json
 .vite/
 
 # Compiled editor assets (checked in for distribution)
