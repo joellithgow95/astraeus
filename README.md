@@ -46,7 +46,7 @@ This is a UV workspace monorepo. All packages share a single lockfile.
 ```bash
 git clone git@github.com:joellithgow95/astraeus
 cd astraeus
-uv sync
+uv sync --all-packages --all-extras
 
 # Run all tests
 uv run pytest packages/
